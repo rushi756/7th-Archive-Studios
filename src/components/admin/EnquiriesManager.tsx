@@ -12,8 +12,8 @@ import {
 } from "lucide-react";
 import {
   buildEnquiriesCsv,
-  deleteEnquiry,
-  updateEnquiry,
+  deleteEnquiryRemote,
+  updateEnquiryRemote,
   type EnquiryStatus,
   type EnquirySubmission,
   type EnquiryType,
@@ -320,7 +320,7 @@ export function EnquiriesManager({ enquiries }: EnquiriesManagerProps) {
                   <select
                     value={selected.status}
                     onChange={(e) =>
-                      updateEnquiry(selected.id, {
+                      void updateEnquiryRemote(selected.id, {
                         status: e.target.value as EnquiryStatus,
                       })
                     }
@@ -360,7 +360,7 @@ export function EnquiriesManager({ enquiries }: EnquiriesManagerProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      deleteEnquiry(selected.id);
+                      void deleteEnquiryRemote(selected.id);
                       setSelectedId(null);
                     }}
                     aria-label="Delete enquiry"
@@ -501,7 +501,9 @@ export function EnquiriesManager({ enquiries }: EnquiriesManagerProps) {
                   rows={3}
                   value={selected.adminNotes}
                   onChange={(e) =>
-                    updateEnquiry(selected.id, { adminNotes: e.target.value })
+                    void updateEnquiryRemote(selected.id, {
+                      adminNotes: e.target.value,
+                    })
                   }
                   placeholder="Track follow-up date, quote notes, or call summary (saved automatically)..."
                   className="w-full rounded-xl border border-[#0E0F14]/15 bg-[#F0F1FA]/55 p-3.5 text-sm text-[#0E0F14] focus:outline-none focus:border-[#2A44F5] focus:bg-white"

@@ -11,27 +11,46 @@ import {
   Globe,
   Inbox,
   LayoutGrid,
+  LogOut,
   Orbit,
   Plus,
   RotateCcw,
   Save,
   Settings,
+  ShieldCheck,
   Trash2,
   Upload,
 } from "lucide-react";
 import type { StudioAvailabilityStatus } from "@/src/data/agencyConfig";
 import {
+  fetchEnquiriesRemote,
   getVideoEmbedUrl,
   loadStudioContent,
   resetStudioContent,
   saveStudioContent,
+  saveStudioContentRemote,
   useEnquiries,
   type AdminProjectItem,
   type ShowreelFrameItem,
   type StudioContent,
 } from "@/src/lib/studioStore";
+import {
+  clearAdminCredential,
+  createOrUpdateAdminCredential,
+  destroyAdminSession,
+  evaluatePasswordStrength,
+  loadActiveAdminSession,
+  loadAdminCredential,
+  touchAdminSession,
+  updateAdminAutoLock,
+  verifyAdminCredentials,
+} from "@/src/lib/adminAuth";
 import { ImageFieldPicker } from "@/src/components/admin/ImageFieldPicker";
 import { EnquiriesManager } from "@/src/components/admin/EnquiriesManager";
+import {
+  AdminLogin,
+  type AuthenticatedAdminInfo,
+} from "@/src/components/admin/AdminLogin";
 
 type AdminTab =
   | "overview"
@@ -39,7 +58,8 @@ type AdminTab =
   | "videos"
   | "projects"
   | "sphere"
-  | "brand";
+  | "brand"
+  | "security";
 
 interface AdminPortalProps {
   onBackToSite: () => void;
@@ -52,6 +72,7 @@ const TABS: Array<{ id: AdminTab; label: string; icon: typeof Inbox }> = [
   { id: "projects", label: "Project Tiles", icon: Globe },
   { id: "sphere", label: "Sphere Tiles", icon: Orbit },
   { id: "brand", label: "Copy & Brand", icon: Settings },
+  { id: "security", label: "Security", icon: ShieldCheck },
 ];
 
 function createId(prefix: string) {
@@ -70,10 +91,23 @@ function moveItem<T>(list: T[], index: number, direction: -1 | 1): T[] {
 }
 
 export function AdminPortal({ onBackToSite }: AdminPortalProps) {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [neonConfigured, setNeonConfigured] = useState(false);
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [adminUser, setAdminUser] = useState<AuthenticatedAdminInfo | null>(null);
+
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [draft, setDraft] = useState<StudioContent>(() => loadStudioContent());
   const [dirty, setDirty] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [autoLockInput, setAutoLockInput] = useState(30);
+  const [securityMsg, setSecurityMsg] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
+
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const enquiries = useEnquiries();
 
@@ -84,6 +118,117 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
     setToast(msg);
     window.setTimeout(() => setToast(null), 2600);
   };
+
+  // Check authentication status against Neon API (falls back to local PBKDF2 session)
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/session", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            neonConfigured?: boolean;
+            setupRequired?: boolean;
+            authenticated?: boolean;
+            admin?: { email: string; autoLockMinutes: number } | null;
+          } | null
+        ) => {
+          if (!active) return;
+          if (data?.neonConfigured) {
+            setNeonConfigured(true);
+            setSetupRequired(Boolean(data.setupRequired));
+            if (data.authenticated && data.admin) {
+              setAdminUser({
+                email: data.admin.email,
+                autoLockMinutes: data.admin.autoLockMinutes,
+                mode: "neon",
+              });
+              setAutoLockInput(data.admin.autoLockMinutes);
+            }
+          } else {
+            setNeonConfigured(false);
+            const cred = loadAdminCredential();
+            setSetupRequired(!cred);
+            const session = loadActiveAdminSession();
+            if (cred && session) {
+              setAdminUser({
+                email: session.email,
+                autoLockMinutes: cred.autoLockMinutes,
+                mode: "local",
+              });
+              setAutoLockInput(cred.autoLockMinutes);
+            }
+          }
+        }
+      )
+      .catch(() => {
+        if (!active) return;
+        setNeonConfigured(false);
+        const cred = loadAdminCredential();
+        setSetupRequired(!cred);
+        const session = loadActiveAdminSession();
+        if (cred && session) {
+          setAdminUser({
+            email: session.email,
+            autoLockMinutes: cred.autoLockMinutes,
+            mode: "local",
+          });
+          setAutoLockInput(cred.autoLockMinutes);
+        }
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Load latest content & enquiries from Neon Postgres once signed in
+  useEffect(() => {
+    if (!adminUser || !neonConfigured) return;
+    fetch("/api/content")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { content?: StudioContent | null } | null) => {
+        if (data?.content) {
+          saveStudioContent(data.content);
+          setDraft(data.content);
+        }
+      })
+      .catch(() => {});
+    void fetchEnquiriesRemote();
+  }, [adminUser, neonConfigured]);
+
+  const handleLogout = async () => {
+    if (neonConfigured) {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      }).catch(() => {});
+    }
+    destroyAdminSession();
+    setAdminUser(null);
+    setSecurityMsg(null);
+  };
+
+  // Inactivity auto-lock for local sessions
+  useEffect(() => {
+    if (!adminUser || adminUser.mode !== "local") return;
+    const onActivity = () => touchAdminSession(adminUser.autoLockMinutes);
+    window.addEventListener("pointerdown", onActivity, { passive: true });
+    window.addEventListener("keydown", onActivity, { passive: true });
+    const interval = window.setInterval(() => {
+      if (!loadActiveAdminSession()) {
+        setAdminUser(null);
+      }
+    }, 15_000);
+    return () => {
+      window.removeEventListener("pointerdown", onActivity);
+      window.removeEventListener("keydown", onActivity);
+      window.clearInterval(interval);
+    };
+  }, [adminUser]);
 
   useEffect(() => {
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -100,11 +245,76 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
     setDirty(true);
   };
 
-  const handleSavePublish = () => {
-    const saved = saveStudioContent(draft);
+  const handleSavePublish = async () => {
+    const { content: saved, persistedRemote } = await saveStudioContentRemote(draft);
     setDraft(saved);
     setDirty(false);
-    showToast("Changes saved & published to the live site.");
+    showToast(
+      persistedRemote
+        ? "Saved & published to Neon Postgres."
+        : "Changes saved & published locally."
+    );
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityMsg(null);
+    if (!adminUser) return;
+    const strength = evaluatePasswordStrength(newPassword);
+    if (!strength.valid) {
+      setSecurityMsg({
+        kind: "error",
+        text: "New password must be at least 8 characters.",
+      });
+      return;
+    }
+
+    if (adminUser.mode === "neon") {
+      try {
+        const res = await fetch("/api/auth/change-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+            autoLockMinutes: autoLockInput,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        if (!res.ok) {
+          setSecurityMsg({
+            kind: "error",
+            text: data.error || "Failed to update password.",
+          });
+          return;
+        }
+        setAdminUser({ ...adminUser, autoLockMinutes: autoLockInput });
+        setCurrentPassword("");
+        setNewPassword("");
+        setSecurityMsg({
+          kind: "ok",
+          text: "Password updated in Neon Postgres. Other sessions revoked.",
+        });
+      } catch {
+        setSecurityMsg({ kind: "error", text: "Network error." });
+      }
+      return;
+    }
+
+    const cred = loadAdminCredential();
+    if (!cred) return;
+    const ok = await verifyAdminCredentials(cred.email, currentPassword, cred);
+    if (!ok) {
+      setSecurityMsg({ kind: "error", text: "Current password is incorrect." });
+      return;
+    }
+    await createOrUpdateAdminCredential(cred.email, newPassword, autoLockInput);
+    updateAdminAutoLock(autoLockInput);
+    setAdminUser({ ...adminUser, autoLockMinutes: autoLockInput });
+    setCurrentPassword("");
+    setNewPassword("");
+    setSecurityMsg({ kind: "ok", text: "Local admin password updated." });
   };
 
   const handleResetDefaults = () => {
@@ -210,6 +420,28 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
     }));
   };
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen w-full bg-[#F0F1FA] text-[#0E0F14] flex items-center justify-center font-mono text-xs uppercase tracking-[0.2em]">
+        Checking admin session...
+      </div>
+    );
+  }
+
+  if (!adminUser) {
+    return (
+      <AdminLogin
+        neonConfigured={neonConfigured}
+        setupRequired={setupRequired}
+        onAuthenticated={(admin) => {
+          setAdminUser(admin);
+          setAutoLockInput(admin.autoLockMinutes);
+        }}
+        onBackToSite={onBackToSite}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F0F1FA] text-[#0E0F14] flex flex-col lg:flex-row">
       {/* Left Sidebar */}
@@ -276,6 +508,19 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
         </div>
 
         <div className="hidden lg:block p-6 border-t border-white/10 space-y-3">
+          <div className="text-[11px] font-mono text-white/65 truncate" title={adminUser.email}>
+            {adminUser.email}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white/10 text-xs font-semibold text-white hover:bg-red-500/85 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out / Lock</span>
+          </button>
+
           <button
             type="button"
             onClick={onBackToSite}
@@ -286,8 +531,9 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
           </button>
 
           <p className="text-[10.5px] text-white/45 leading-relaxed">
-            Changes save locally in this browser and sync live to the website.
-            Use Export JSON to back up.
+            {neonConfigured
+              ? "Synced securely with Neon Postgres."
+              : "Local fallback mode. Add DATABASE_URL in .env for Neon."}
           </p>
         </div>
       </aside>
@@ -358,12 +604,25 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
 
         {/* Body */}
         <div className="p-5 sm:p-8 max-w-6xl w-full space-y-6">
-          {/* Local Storage Notice */}
+          {/* Storage Status Notice */}
           <div className="rounded-xl bg-white border border-[#0E0F14]/10 px-4 py-3 text-xs text-[#0E0F14]/70 flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong>Local Studio CMS active:</strong> edits publish straight
-              to this browser&apos;s live preview (`/`). Export JSON to share or
-              back up content.
+              {neonConfigured ? (
+                <>
+                  <strong>Neon Postgres connected:</strong> content changes and
+                  enquiries sync securely via server-side API &amp; HttpOnly
+                  sessions.
+                </>
+              ) : (
+                <>
+                  <strong>Local mode active:</strong> protected with salted
+                  PBKDF2-SHA256 in this browser. Add{" "}
+                  <span className="font-mono">DATABASE_URL</span> to{" "}
+                  <span className="font-mono">.env</span> (see{" "}
+                  <span className="font-mono">.env.example</span>) to switch to
+                  Neon Postgres.
+                </>
+              )}
             </span>
             <span className="font-mono text-[10.5px] text-[#0E0F14]/45">
               Last saved: {new Date(draft.updatedAt).toLocaleString()}
@@ -1295,6 +1554,133 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
                   />
                 </div>
               </div>
+            </div>
+          )}
+          {/* ── SECURITY ── */}
+          {activeTab === "security" && (
+            <div className="space-y-6 max-w-2xl">
+              <div className="rounded-2xl bg-white border border-[#0E0F14]/10 p-6 shadow-sm space-y-5">
+                <div className="space-y-1">
+                  <h2
+                    className="text-lg font-bold text-[#0E0F14]"
+                    style={{ fontFamily: "var(--font-display-agency)" }}
+                  >
+                    Admin Password &amp; Session Timeout
+                  </h2>
+                  <p className="text-xs text-[#0E0F14]/60">
+                    Signed in as{" "}
+                    <span className="font-mono font-semibold text-[#0E0F14]">
+                      {adminUser.email}
+                    </span>{" "}
+                    ({adminUser.mode === "neon" ? "Neon Postgres" : "Local PBKDF2"}).
+                  </p>
+                </div>
+
+                <form onSubmit={handleChangePassword} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1.5">
+                      Current Password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="w-full rounded-lg border border-[#0E0F14]/15 bg-[#F0F1FA]/55 px-3.5 py-2.5 text-sm text-[#0E0F14]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold mb-1.5">
+                        New Password (min 8 chars)
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className="w-full rounded-lg border border-[#0E0F14]/15 bg-[#F0F1FA]/55 px-3.5 py-2.5 text-sm text-[#0E0F14]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold mb-1.5">
+                        Auto-Lock Timeout
+                      </label>
+                      <select
+                        value={autoLockInput}
+                        onChange={(e) => setAutoLockInput(Number(e.target.value))}
+                        className="w-full rounded-lg border border-[#0E0F14]/15 bg-[#F0F1FA]/55 px-3.5 py-2.5 text-sm text-[#0E0F14]"
+                      >
+                        <option value={15}>15 minutes</option>
+                        <option value={30}>30 minutes</option>
+                        <option value={60}>60 minutes</option>
+                        <option value={120}>2 hours</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {securityMsg && (
+                    <div
+                      className={`rounded-xl px-3.5 py-2.5 text-xs font-medium border ${
+                        securityMsg.kind === "ok"
+                          ? "bg-emerald-500/10 text-emerald-800 border-emerald-500/25"
+                          : "bg-red-500/10 text-red-700 border-red-500/25"
+                      }`}
+                    >
+                      {securityMsg.text}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="submit"
+                      className="px-5 py-2.5 rounded-full bg-[#2A44F5] text-white text-xs font-semibold uppercase tracking-[0.14em] hover:bg-[#1F34C9] cursor-pointer transition-colors"
+                    >
+                      Update Security Settings
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleLogout()}
+                      className="px-5 py-2.5 rounded-full border border-[#0E0F14]/18 text-xs font-semibold text-[#0E0F14] hover:border-red-500 hover:text-red-600 cursor-pointer transition-colors"
+                    >
+                      Sign Out Now
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {adminUser.mode === "local" && (
+                <div className="rounded-2xl bg-white border border-red-500/20 p-6 shadow-sm space-y-3">
+                  <h3 className="text-sm font-bold text-red-700">
+                    Reset Local Admin Account
+                  </h3>
+                  <p className="text-xs text-[#0E0F14]/65 leading-relaxed">
+                    Removes the locally stored admin email and hashed password so
+                    you can run first-time setup again. Your published content and
+                    enquiries are not deleted.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          "Clear local admin credentials and return to setup?"
+                        )
+                      ) {
+                        return;
+                      }
+                      clearAdminCredential();
+                      setSetupRequired(true);
+                      setAdminUser(null);
+                    }}
+                    className="px-4 py-2 rounded-full border border-red-500/40 text-xs font-semibold text-red-700 hover:bg-red-500 hover:text-white cursor-pointer transition-colors"
+                  >
+                    Reset Local Credentials
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

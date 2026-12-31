@@ -389,7 +389,89 @@ export function addEnquiry(
   };
   const current = loadEnquiries();
   saveEnquiries([entry, ...current]);
+
+  // Also persist to Neon Postgres backend when available (non-blocking)
+  if (typeof window !== "undefined" && typeof fetch === "function") {
+    fetch("/api/enquiries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(entry),
+    }).catch(() => {});
+  }
   return entry;
+}
+
+export async function saveStudioContentRemote(
+  content: StudioContent
+): Promise<{ content: StudioContent; persistedRemote: boolean }> {
+  const localSaved = saveStudioContent(content);
+  try {
+    const res = await fetch("/api/content", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ content: localSaved }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { content?: StudioContent };
+      if (data.content) {
+        saveStudioContent(data.content);
+        return { content: data.content, persistedRemote: true };
+      }
+      return { content: localSaved, persistedRemote: true };
+    }
+  } catch {
+    // Fallback to localStorage only when backend is unavailable
+  }
+  return { content: localSaved, persistedRemote: false };
+}
+
+export async function fetchEnquiriesRemote(): Promise<EnquirySubmission[] | null> {
+  try {
+    const res = await fetch("/api/enquiries", {
+      credentials: "same-origin",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { enquiries?: EnquirySubmission[] };
+    if (Array.isArray(data.enquiries)) {
+      saveEnquiries(data.enquiries);
+      return data.enquiries;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export async function updateEnquiryRemote(
+  id: string,
+  patch: Partial<Pick<EnquirySubmission, "status" | "adminNotes">>
+): Promise<EnquirySubmission[]> {
+  const localNext = updateEnquiry(id, patch);
+  try {
+    await fetch(`/api/enquiries/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(patch),
+    });
+  } catch {
+    // Keep local update if offline
+  }
+  return localNext;
+}
+
+export async function deleteEnquiryRemote(id: string): Promise<EnquirySubmission[]> {
+  const localNext = deleteEnquiry(id);
+  try {
+    await fetch(`/api/enquiries/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
+  } catch {
+    // Keep local deletion if offline
+  }
+  return localNext;
 }
 
 export function updateEnquiry(
@@ -415,11 +497,24 @@ export function useStudioContent(): StudioContent {
   useEffect(() => {
     const sync = () => setContent(loadStudioContent());
     window.addEventListener(CONTENT_CHANGE_EVENT, sync);
-    window.addEventListener("storage", (e) => {
+    const onStorage = (e: StorageEvent) => {
       if (!e.key || e.key === STUDIO_CONTENT_STORAGE_KEY) sync();
-    });
+    };
+    window.addEventListener("storage", onStorage);
+
+    // Sync published content from Neon Postgres when configured
+    fetch("/api/content")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { content?: StudioContent | null } | null) => {
+        if (data?.content) {
+          saveStudioContent(data.content);
+        }
+      })
+      .catch(() => {});
+
     return () => {
       window.removeEventListener(CONTENT_CHANGE_EVENT, sync);
+      window.removeEventListener("storage", onStorage);
     };
   }, []);
 
