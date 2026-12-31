@@ -92,8 +92,10 @@ function moveItem<T>(list: T[], index: number, direction: -1 | 1): T[] {
 
 export function AdminPortal({ onBackToSite }: AdminPortalProps) {
   const [authChecking, setAuthChecking] = useState(true);
+  const [authCheckNonce, setAuthCheckNonce] = useState(0);
   const [neonConfigured, setNeonConfigured] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [adminUser, setAdminUser] = useState<AuthenticatedAdminInfo | null>(null);
 
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
@@ -119,62 +121,67 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
     window.setTimeout(() => setToast(null), 2600);
   };
 
-  // Check authentication status against Neon API (falls back to local PBKDF2 session)
+  // Check authentication status against Neon API (falls back to local PBKDF2 only if DATABASE_URL is unset)
   useEffect(() => {
     let active = true;
+    setAuthChecking(true);
+    setConnectionError(null);
+
     fetch("/api/auth/session", { credentials: "same-origin" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then(
-        (
-          data: {
-            neonConfigured?: boolean;
-            setupRequired?: boolean;
-            authenticated?: boolean;
-            admin?: { email: string; autoLockMinutes: number } | null;
-          } | null
-        ) => {
-          if (!active) return;
-          if (data?.neonConfigured) {
-            setNeonConfigured(true);
-            setSetupRequired(Boolean(data.setupRequired));
-            if (data.authenticated && data.admin) {
-              setAdminUser({
-                email: data.admin.email,
-                autoLockMinutes: data.admin.autoLockMinutes,
-                mode: "neon",
-              });
-              setAutoLockInput(data.admin.autoLockMinutes);
-            }
-          } else {
-            setNeonConfigured(false);
-            const cred = loadAdminCredential();
-            setSetupRequired(!cred);
-            const session = loadActiveAdminSession();
-            if (cred && session) {
-              setAdminUser({
-                email: session.email,
-                autoLockMinutes: cred.autoLockMinutes,
-                mode: "local",
-              });
-              setAutoLockInput(cred.autoLockMinutes);
-            }
+      .then(async (res) => {
+        const contentType = res.headers.get("content-type") || "";
+        if (!contentType.includes("application/json")) {
+          throw new Error(
+            "The /api/auth/session endpoint returned HTML instead of JSON."
+          );
+        }
+        const data = (await res.json()) as {
+          neonConfigured?: boolean;
+          setupRequired?: boolean;
+          authenticated?: boolean;
+          admin?: { email: string; autoLockMinutes: number } | null;
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(data.error || "Unable to reach Neon Postgres API.");
+        }
+        return data;
+      })
+      .then((data) => {
+        if (!active) return;
+        if (data.neonConfigured) {
+          setNeonConfigured(true);
+          setSetupRequired(Boolean(data.setupRequired));
+          if (data.authenticated && data.admin) {
+            setAdminUser({
+              email: data.admin.email,
+              autoLockMinutes: data.admin.autoLockMinutes,
+              mode: "neon",
+            });
+            setAutoLockInput(data.admin.autoLockMinutes);
+          }
+        } else {
+          setNeonConfigured(false);
+          const cred = loadAdminCredential();
+          setSetupRequired(!cred);
+          const session = loadActiveAdminSession();
+          if (cred && session) {
+            setAdminUser({
+              email: session.email,
+              autoLockMinutes: cred.autoLockMinutes,
+              mode: "local",
+            });
+            setAutoLockInput(cred.autoLockMinutes);
           }
         }
-      )
-      .catch(() => {
+      })
+      .catch((err: unknown) => {
         if (!active) return;
-        setNeonConfigured(false);
-        const cred = loadAdminCredential();
-        setSetupRequired(!cred);
-        const session = loadActiveAdminSession();
-        if (cred && session) {
-          setAdminUser({
-            email: session.email,
-            autoLockMinutes: cred.autoLockMinutes,
-            mode: "local",
-          });
-          setAutoLockInput(cred.autoLockMinutes);
-        }
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not verify admin session with the server.";
+        setConnectionError(msg);
       })
       .finally(() => {
         if (active) setAuthChecking(false);
@@ -183,7 +190,7 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [authCheckNonce]);
 
   // Load latest content & enquiries from Neon Postgres once signed in
   useEffect(() => {
@@ -433,9 +440,14 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
       <AdminLogin
         neonConfigured={neonConfigured}
         setupRequired={setupRequired}
+        connectionError={connectionError}
+        onRetryConnection={() => setAuthCheckNonce((n) => n + 1)}
         onAuthenticated={(admin) => {
           setAdminUser(admin);
           setAutoLockInput(admin.autoLockMinutes);
+          if (window.location.pathname === "/login") {
+            window.history.replaceState({}, "", "/admin");
+          }
         }}
         onBackToSite={onBackToSite}
       />
@@ -460,14 +472,25 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onBackToSite}
-              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/18 text-xs text-white/85"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Live Site</span>
-            </button>
+            <div className="flex items-center gap-2 lg:hidden">
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                aria-label="Sign out"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 text-xs text-white/90"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Lock</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBackToSite}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/18 text-xs text-white/85"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Site</span>
+              </button>
+            </div>
           </div>
 
           <nav className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">

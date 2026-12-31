@@ -20,7 +20,7 @@ import { useStudioContent } from "@/src/lib/studioStore";
 gsap.registerPlugin(ScrollTrigger);
 
 interface RouteState {
-  path: "/" | "/book" | "/admin";
+  path: "/" | "/book" | "/admin" | "/login";
   bookType: BookingFlowType;
   serviceId?: string;
 }
@@ -34,6 +34,9 @@ function parseBrowserRoute(): RouteState {
   const rawType = params.get("type");
   const bookType: BookingFlowType = rawType === "meeting" ? "meeting" : "service";
   const serviceId = params.get("service") || undefined;
+  if (pathname === "/login" || pathname.startsWith("/login/")) {
+    return { path: "/login", bookType, serviceId };
+  }
   if (pathname === "/admin" || pathname.startsWith("/admin/")) {
     return { path: "/admin", bookType, serviceId };
   }
@@ -190,7 +193,7 @@ export default function App() {
     }
   };
 
-  if (route.path === "/admin") {
+  if (route.path === "/admin" || route.path === "/login") {
     return (
       <main className="min-h-screen w-full bg-[#F0F1FA] text-[#0E0F14]">
         <AdminPortal onBackToSite={navigateToPortfolio} />

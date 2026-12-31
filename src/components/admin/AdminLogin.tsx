@@ -3,10 +3,14 @@
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
+  Check,
   Database,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
+  Mail,
+  RefreshCw,
   ShieldCheck,
 } from "lucide-react";
 import {
@@ -30,6 +34,8 @@ export interface AuthenticatedAdminInfo {
 interface AdminLoginProps {
   neonConfigured: boolean;
   setupRequired: boolean;
+  connectionError?: string | null;
+  onRetryConnection?: () => void;
   onAuthenticated: (admin: AuthenticatedAdminInfo) => void;
   onBackToSite: () => void;
 }
@@ -37,6 +43,8 @@ interface AdminLoginProps {
 export function AdminLogin({
   neonConfigured,
   setupRequired: initialSetupRequired,
+  connectionError = null,
+  onRetryConnection,
   onAuthenticated,
   onBackToSite,
 }: AdminLoginProps) {
@@ -50,15 +58,16 @@ export function AdminLogin({
   const [lockSecondsLeft, setLockSecondsLeft] = useState(0);
 
   useEffect(() => {
-    setSetupMode(initialSetupRequired);
-    if (!neonConfigured) {
-      const cred = loadAdminCredential();
-      setSetupMode(!cred);
-      if (cred) setEmail(cred.email);
-      const lockout = loadLockoutState();
-      if (lockout.lockedUntil > Date.now()) {
-        setLockSecondsLeft(Math.ceil((lockout.lockedUntil - Date.now()) / 1000));
-      }
+    if (neonConfigured) {
+      setSetupMode(initialSetupRequired);
+      return;
+    }
+    const cred = loadAdminCredential();
+    setSetupMode(!cred);
+    if (cred) setEmail(cred.email);
+    const lockout = loadLockoutState();
+    if (lockout.lockedUntil > Date.now()) {
+      setLockSecondsLeft(Math.ceil((lockout.lockedUntil - Date.now()) / 1000));
     }
   }, [neonConfigured, initialSetupRequired]);
 
@@ -71,10 +80,16 @@ export function AdminLogin({
   }, [lockSecondsLeft]);
 
   const strength = evaluatePasswordStrength(password);
+  const passwordChecks = [
+    { label: "8+ characters", ok: password.length >= 8 },
+    { label: "Upper & lowercase", ok: /[A-Z]/.test(password) && /[a-z]/.test(password) },
+    { label: "Number", ok: /\d/.test(password) },
+    { label: "Symbol", ok: /[^A-Za-z0-9]/.test(password) },
+  ];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || lockSecondsLeft > 0) return;
+    if (submitting || lockSecondsLeft > 0 || connectionError) return;
     setError(null);
 
     const trimmedEmail = email.trim().toLowerCase();
@@ -138,7 +153,7 @@ export function AdminLogin({
         return;
       }
 
-      // Local salted PBKDF2-SHA256 fallback while DATABASE_URL is not configured
+      // Local salted PBKDF2-SHA256 fallback (only when DATABASE_URL is absent)
       if (setupMode) {
         const cred = await createOrUpdateAdminCredential(trimmedEmail, password, 30);
         clearLockoutState();
@@ -183,7 +198,7 @@ export function AdminLogin({
         mode: "local",
       });
     } catch {
-      setError("Network or crypto error occurred. Please try again.");
+      setError("Could not reach the authentication server. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -199,214 +214,337 @@ export function AdminLogin({
           : "bg-red-500";
 
   return (
-    <div className="min-h-screen w-full bg-[#F0F1FA] text-[#0E0F14] flex flex-col justify-between p-5 sm:p-10 relative overflow-hidden">
-      {/* Subtle architectural cobalt aura */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -top-40 -right-40 w-[520px] h-[520px] rounded-full blur-3xl opacity-35"
-        style={{
-          background:
-            "radial-gradient(circle, rgba(42,68,245,0.28) 0%, rgba(66,212,232,0.12) 45%, rgba(240,241,250,0) 72%)",
-        }}
-      />
+    <div className="min-h-screen w-full bg-[#F0F1FA] text-[#0E0F14] grid grid-cols-1 lg:grid-cols-12">
+      {/* Left Brand & Security Panel */}
+      <aside className="hidden lg:flex lg:col-span-5 bg-[#07090F] text-white relative overflow-hidden flex-col justify-between p-12 border-r border-white/10">
+        {/* Atmospheric glows */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-28 -left-24 w-[420px] h-[420px] rounded-full blur-3xl opacity-45"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(42,68,245,0.65) 0%, rgba(42,68,245,0) 72%)",
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -right-20 w-[360px] h-[360px] rounded-full blur-3xl opacity-30"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(66,212,232,0.55) 0%, rgba(66,212,232,0) 72%)",
+          }}
+        />
 
-      {/* Top Row */}
-      <div className="relative z-10 max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
-        <button
-          type="button"
-          onClick={onBackToSite}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-[#0E0F14]/72 hover:text-[#2A44F5] transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Live Site</span>
-        </button>
-
-        <span
-          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10.5px] font-mono font-semibold uppercase tracking-[0.14em] border ${
-            neonConfigured
-              ? "bg-emerald-500/10 text-emerald-800 border-emerald-500/25"
-              : "bg-white text-[#0E0F14]/68 border-[#0E0F14]/12"
-          }`}
-        >
-          <Database className="w-3 h-3" />
-          <span>{neonConfigured ? "Neon Postgres Connected" : "Local Fallback Mode"}</span>
-        </span>
-      </div>
-
-      {/* Centered Card */}
-      <div className="relative z-10 w-full max-w-md mx-auto my-10">
-        <div className="rounded-[28px] bg-white border border-[#0E0F14]/10 shadow-[0_28px_80px_rgba(24,30,68,0.1)] p-7 sm:p-9 space-y-6">
-          <div className="space-y-2.5 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-[#07090F] text-[#42D4E8] mx-auto flex items-center justify-center shadow-lg">
-              {setupMode ? (
-                <ShieldCheck className="w-6 h-6" />
-              ) : (
-                <Lock className="w-5 h-5" />
-              )}
-            </div>
-
-            <div className="font-mono text-[10.5px] uppercase tracking-[0.22em] text-[#2A44F5] font-semibold">
-              7TH ARCHIVE · STUDIO ADMIN
-            </div>
-
-            <h1
-              className="text-2xl sm:text-3xl font-bold tracking-[-0.035em] text-[#0E0F14]"
+        <div className="relative z-10 flex items-center justify-between gap-4">
+          <div>
+            <div
+              className="text-sm font-bold tracking-[0.22em] uppercase text-white"
               style={{ fontFamily: "var(--font-display-agency)" }}
             >
-              {setupMode ? "Create Admin Account" : "Sign In to Admin"}
-            </h1>
-
-            <p className="text-xs sm:text-sm text-[#0E0F14]/62 leading-relaxed">
-              {setupMode
-                ? neonConfigured
-                  ? "First-time setup: this account is stored in Neon Postgres with scrypt hashing and HttpOnly sessions."
-                  : "Set up your admin email and passcode (hashed locally with salted PBKDF2-SHA256)."
-                : "Enter your studio credentials to manage videos, tiles, and enquiries."}
-            </p>
+              7TH ARCHIVE
+            </div>
+            <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#42D4E8] mt-1">
+              Studio Admin Console
+            </div>
           </div>
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
-            <div>
-              <label
-                htmlFor="admin-login-email"
-                className="block text-xs font-semibold text-[#0E0F14] mb-1.5"
-              >
-                Admin Email
-              </label>
-              <input
-                id="admin-login-email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@7tharchivestudios.com"
-                className="w-full rounded-xl border border-[#0E0F14]/15 bg-[#F0F1FA]/55 px-4 py-3 text-sm text-[#0E0F14] placeholder:text-[#0E0F14]/38 focus:outline-none focus:border-[#2A44F5] focus:bg-white transition-colors"
-              />
-            </div>
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-mono uppercase tracking-[0.14em] border ${
+              neonConfigured
+                ? "bg-emerald-500/15 text-emerald-300 border-emerald-400/30"
+                : "bg-white/10 text-white/75 border-white/15"
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                neonConfigured ? "bg-emerald-400 animate-pulse" : "bg-amber-300"
+              }`}
+            />
+            <span>{neonConfigured ? "Neon Live" : "Local Mode"}</span>
+          </span>
+        </div>
 
-            <div>
-              <label
-                htmlFor="admin-login-password"
-                className="block text-xs font-semibold text-[#0E0F14] mb-1.5"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="admin-login-password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete={setupMode ? "new-password" : "current-password"}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  className="w-full rounded-xl border border-[#0E0F14]/15 bg-[#F0F1FA]/55 pl-4 pr-11 py-3 text-sm text-[#0E0F14] placeholder:text-[#0E0F14]/38 focus:outline-none focus:border-[#2A44F5] focus:bg-white transition-colors"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((s) => !s)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#0E0F14]/45 hover:text-[#2A44F5] cursor-pointer"
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
+        <div className="relative z-10 space-y-6 my-auto py-12">
+          <h2
+            className="text-4xl xl:text-5xl font-bold tracking-[-0.04em] leading-[0.98] text-white"
+            style={{ fontFamily: "var(--font-display-agency)" }}
+          >
+            Control videos,
+            <br />
+            tiles &amp; enquiries
+            <br />
+            <span className="text-[#42D4E8]">securely.</span>
+          </h2>
+
+          <p className="text-sm text-white/62 leading-relaxed max-w-sm">
+            Manage your live showreel, featured project grid, 3D sphere tiles,
+            and every incoming client booking request from one protected console.
+          </p>
+
+          <ul className="space-y-3 pt-4 border-t border-white/10 text-xs text-white/78">
+            {[
+              {
+                icon: Database,
+                text: neonConfigured
+                  ? "Connected to Neon Postgres (server-side only)"
+                  : "Ready for Neon Postgres via DATABASE_URL",
+              },
+              {
+                icon: KeyRound,
+                text: "Salted scrypt hashing with constant-time verification",
+              },
+              {
+                icon: ShieldCheck,
+                text: "HttpOnly session cookies hashed inside Postgres",
+              },
+              {
+                icon: Lock,
+                text: "Rate-limited login (5 attempts → 60s lockout)",
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <li key={item.text} className="flex items-center gap-3">
+                  <span className="w-7 h-7 rounded-lg bg-white/8 border border-white/10 flex items-center justify-center text-[#42D4E8] shrink-0">
+                    <Icon className="w-3.5 h-3.5" />
+                  </span>
+                  <span>{item.text}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        <div className="relative z-10 flex items-center justify-between text-[11px] font-mono text-white/45">
+          <span>© 2026 7TH ARCHIVE STUDIOS</span>
+          <span>/admin</span>
+        </div>
+      </aside>
+
+      {/* Right Authentication Form Panel */}
+      <main className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-10 lg:p-14">
+        <div className="flex items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={onBackToSite}
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#0E0F14]/70 hover:text-[#2A44F5] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Live Site</span>
+          </button>
+
+          <span
+            className={`lg:hidden inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-mono font-semibold uppercase tracking-[0.14em] border ${
+              neonConfigured
+                ? "bg-emerald-500/10 text-emerald-800 border-emerald-500/25"
+                : "bg-white text-[#0E0F14]/70 border-[#0E0F14]/12"
+            }`}
+          >
+            <Database className="w-3 h-3" />
+            <span>{neonConfigured ? "Neon Live" : "Local Mode"}</span>
+          </span>
+        </div>
+
+        <div className="w-full max-w-md mx-auto my-10">
+          <div className="rounded-[28px] bg-white border border-[#0E0F14]/10 shadow-[0_24px_70px_rgba(24,30,68,0.08)] p-7 sm:p-10 space-y-6">
+            <div className="space-y-2">
+              <div className="font-mono text-[10.5px] uppercase tracking-[0.22em] text-[#2A44F5] font-semibold">
+                {connectionError
+                  ? "Connection Issue"
+                  : setupMode
+                    ? "First-Time Setup"
+                    : "Admin Authentication"}
               </div>
-
-              {setupMode && password.length > 0 && (
-                <div className="mt-2 space-y-1">
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {[1, 2, 3, 4].map((lvl) => (
-                      <span
-                        key={lvl}
-                        className={`h-1 rounded-full transition-colors ${
-                          strength.score >= lvl ? strengthColor : "bg-[#0E0F14]/10"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                  <div className="text-[10.5px] font-mono text-[#0E0F14]/55">
-                    Strength: {strength.label}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {setupMode && (
-              <div>
-                <label
-                  htmlFor="admin-login-confirm"
-                  className="block text-xs font-semibold text-[#0E0F14] mb-1.5"
-                >
-                  Confirm Password
-                </label>
-                <input
-                  id="admin-login-confirm"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="new-password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="w-full rounded-xl border border-[#0E0F14]/15 bg-[#F0F1FA]/55 px-4 py-3 text-sm text-[#0E0F14] placeholder:text-[#0E0F14]/38 focus:outline-none focus:border-[#2A44F5] focus:bg-white transition-colors"
-                />
-              </div>
-            )}
-
-            {error && (
-              <div
-                role="alert"
-                className="rounded-xl bg-red-500/8 border border-red-500/25 px-3.5 py-2.5 text-xs font-medium text-red-700"
+              <h1
+                className="text-3xl font-bold tracking-[-0.035em] text-[#0E0F14]"
+                style={{ fontFamily: "var(--font-display-agency)" }}
               >
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting || lockSecondsLeft > 0}
-              className="w-full h-12 rounded-full bg-[#0E0F14] text-white text-xs font-semibold uppercase tracking-[0.16em] hover:bg-[#2A44F5] disabled:opacity-50 transition-colors cursor-pointer"
-              style={{ fontFamily: "var(--font-display-agency)" }}
-            >
-              {lockSecondsLeft > 0
-                ? `Locked (${lockSecondsLeft}s)`
-                : submitting
-                  ? "Verifying..."
+                {connectionError
+                  ? "Server Unavailable"
                   : setupMode
                     ? "Create Admin Account"
-                    : "Sign In"}
-            </button>
-          </form>
-
-          {!neonConfigured && (
-            <details className="rounded-xl bg-[#F0F1FA]/80 border border-[#0E0F14]/10 p-3.5 text-[11px] text-[#0E0F14]/70">
-              <summary className="font-semibold cursor-pointer text-[#2A44F5]">
-                Connect Neon Postgres for server-side security
-              </summary>
-              <p className="mt-2 leading-relaxed">
-                Create a free database at{" "}
-                <span className="font-mono">console.neon.tech</span>, add{" "}
-                <span className="font-mono">DATABASE_URL</span> to a local{" "}
-                <span className="font-mono">.env</span> file (see{" "}
-                <span className="font-mono">.env.example</span>), and restart{" "}
-                <span className="font-mono">npm run dev</span>. Tables are created
-                automatically.
+                    : "Welcome Back"}
+              </h1>
+              <p className="text-xs sm:text-sm text-[#0E0F14]/62 leading-relaxed">
+                {connectionError
+                  ? connectionError
+                  : setupMode
+                    ? neonConfigured
+                      ? "No admin account exists yet. Create your master login stored securely in Neon Postgres."
+                      : "Create a local admin login hashed with salted PBKDF2-SHA256."
+                    : "Sign in with your studio credentials to open the admin console."}
               </p>
-            </details>
-          )}
-        </div>
-      </div>
+            </div>
 
-      {/* Footer Security Note */}
-      <div className="relative z-10 text-center text-[11px] font-mono text-[#0E0F14]/45">
-        {neonConfigured
-          ? "Secured by Neon Postgres · scrypt password hashing · HttpOnly session cookies · rate-limited login"
-          : "Local mode active · salted PBKDF2-SHA256 · add DATABASE_URL in .env to enable Neon Postgres auth"}
-      </div>
+            {connectionError ? (
+              <div className="space-y-4 pt-2">
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs text-amber-900 leading-relaxed">
+                  If you just added <span className="font-mono">DATABASE_URL</span>{" "}
+                  to <span className="font-mono">.env</span>, stop and restart{" "}
+                  <span className="font-mono">npm run dev</span> so Vite picks up
+                  your environment variables.
+                </div>
+
+                {onRetryConnection && (
+                  <button
+                    type="button"
+                    onClick={onRetryConnection}
+                    className="w-full h-12 rounded-full bg-[#2A44F5] text-white text-xs font-semibold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-2 hover:bg-[#1F34C9] cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>Retry Connection</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="admin-login-email"
+                    className="block text-xs font-semibold text-[#0E0F14] mb-1.5"
+                  >
+                    Admin Email
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-[#0E0F14]/38 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="admin-login-email"
+                      type="email"
+                      autoComplete="email"
+                      autoFocus
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@7tharchivestudios.com"
+                      className="w-full rounded-xl border border-[#0E0F14]/15 bg-[#F0F1FA]/55 pl-10 pr-4 py-3 text-sm text-[#0E0F14] placeholder:text-[#0E0F14]/38 focus:outline-none focus:border-[#2A44F5] focus:bg-white transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="admin-login-password"
+                    className="block text-xs font-semibold text-[#0E0F14] mb-1.5"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-[#0E0F14]/38 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      id="admin-login-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete={setupMode ? "new-password" : "current-password"}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••••"
+                      className="w-full rounded-xl border border-[#0E0F14]/15 bg-[#F0F1FA]/55 pl-10 pr-11 py-3 text-sm text-[#0E0F14] placeholder:text-[#0E0F14]/38 focus:outline-none focus:border-[#2A44F5] focus:bg-white transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#0E0F14]/45 hover:text-[#2A44F5] cursor-pointer"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" />
+                      ) : (
+                        <Eye className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+
+                  {setupMode && password.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <div className="grid grid-cols-4 gap-1.5 flex-1">
+                          {[1, 2, 3, 4].map((lvl) => (
+                            <span
+                              key={lvl}
+                              className={`h-1.5 rounded-full transition-colors ${
+                                strength.score >= lvl
+                                  ? strengthColor
+                                  : "bg-[#0E0F14]/10"
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-[10.5px] font-mono font-semibold text-[#0E0F14]/65">
+                          {strength.label}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                        {passwordChecks.map((check) => (
+                          <span
+                            key={check.label}
+                            className={`inline-flex items-center gap-1.5 ${
+                              check.ok ? "text-emerald-700" : "text-[#0E0F14]/45"
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                            <span>{check.label}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {setupMode && (
+                  <div>
+                    <label
+                      htmlFor="admin-login-confirm"
+                      className="block text-xs font-semibold text-[#0E0F14] mb-1.5"
+                    >
+                      Confirm Password
+                    </label>
+                    <input
+                      id="admin-login-confirm"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      required
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full rounded-xl border border-[#0E0F14]/15 bg-[#F0F1FA]/55 px-4 py-3 text-sm text-[#0E0F14] placeholder:text-[#0E0F14]/38 focus:outline-none focus:border-[#2A44F5] focus:bg-white transition-colors"
+                    />
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="rounded-xl bg-red-500/8 border border-red-500/25 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={submitting || lockSecondsLeft > 0}
+                  className="w-full h-12 rounded-full bg-[#0E0F14] text-white text-xs font-semibold uppercase tracking-[0.16em] hover:bg-[#2A44F5] disabled:opacity-50 transition-colors cursor-pointer shadow-[0_10px_28px_rgba(14,15,20,0.16)]"
+                  style={{ fontFamily: "var(--font-display-agency)" }}
+                >
+                  {lockSecondsLeft > 0
+                    ? `Locked (${lockSecondsLeft}s)`
+                    : submitting
+                      ? "Verifying..."
+                      : setupMode
+                        ? "Create Secure Account"
+                        : "Sign In"}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+
+        <div className="text-center text-[11px] font-mono text-[#0E0F14]/45">
+          {neonConfigured
+            ? "Protected by Neon Postgres · scrypt hashing · HttpOnly session cookies"
+            : "Local fallback mode · restart npm run dev after configuring .env"}
+        </div>
+      </main>
     </div>
   );
 }
