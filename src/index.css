@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif-editorial: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans-editorial: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display-agency: "Space Grotesk", "Inter", "Plus Jakarta Sans", -apple-system, sans-serif;
+  --font-mono-passport: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-beige-canvas: #F2EDE4;
+  --color-paper-ivory: #FAF8F2;
+  --color-charcoal-ink: #171613;
+  --color-leather-orange: #B96535;
+  --color-leather-rust: #8C431C;
+  --color-leather-amber: #D3834E;
+  --color-agency-lavender: #F0F1FA;
+  --color-agency-blue: #2A44F5;
+  --color-agency-cyan: #42D4E8;
+  --color-agency-ink: #0E0F14;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans-editorial);
+    background-color: #F0F1FA;
+    color: #0E0F14;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    background-color: #F0F1FA;
+    color: #0E0F14;
+  }
+}
+
+/* Custom keyframes for Orbit Hero rotating badge, 3D orbital cards, and dappled leaf shadows */
+@keyframes orbitBadgeSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes leafSwayPrimary {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px);
+  }
+  33% {
+    transform: translate3d(14px, -8px, 0px);
+  }
+  66% {
+    transform: translate3d(-11px, 9px, 0px);
+  }
+}
+
+@keyframes leafSwaySecondary {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px);
+  }
+  40% {
+    transform: translate3d(-16px, 10px, 0px);
+  }
+  75% {
+    transform: translate3d(12px, -6px, 0px);
+  }
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes reelPulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes eqBarBounce {
+  0% {
+    transform: scaleY(0.28);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-badge-spin {
+  animation: orbitBadgeSpin 28s linear infinite;
+}
+
+.animate-leaf-primary {
+  animation: leafSwayPrimary 16s ease-in-out infinite;
+}
+
+.animate-leaf-secondary {
+  animation: leafSwaySecondary 21s ease-in-out infinite;
+}
+
+.animate-gentle-float {
+  animation: gentleFloat 5s ease-in-out infinite;
+}
+
+/* 3D & StPageFlip Interactive Helpers */
+.book-stage {
+  perspective: 2400px;
+  perspective-origin: 50% 48%;
+}
+
+.book-preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.book-backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+/* Ensure StPageFlip clickEventForward reliably detects native button/link taps even when spans or SVG icons sit inside */
+.stf__block button > *,
+.stf__block a > * {
+  pointer-events: none;
+}
+
+/* Subtle paper grain & leather texture classes */
+.paper-surface {
+  background-color: #FAF8F2;
+  background-image:
+    radial-gradient(rgba(23, 22, 19, 0.03) 0.5px, transparent 0.5px),
+    linear-gradient(90deg, rgba(23, 22, 19, 0.03) 0%, rgba(255, 255, 255, 0) 6%, rgba(255, 255, 255, 0) 94%, rgba(23, 22, 19, 0.04) 100%);
+  background-size: 16px 16px, 100% 100%;
+}
+
+.cutting-mat-surface {
+  background-color: #1F5B3B;
+  background-image:
+    radial-gradient(ellipse 68% 64% at 54% 46%, rgba(164, 218, 152, 0.24) 0%, rgba(52, 128, 82, 0.1) 48%, rgba(12, 38, 22, 0.56) 100%),
+    radial-gradient(circle at 22% 28%, rgba(92, 168, 114, 0.14) 0%, rgba(0, 0, 0, 0) 42%),
+    radial-gradient(circle at 78% 76%, rgba(10, 32, 18, 0.34) 0%, rgba(0, 0, 0, 0) 48%),
+    linear-gradient(to right, rgba(232, 248, 236, 0.21) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(232, 248, 236, 0.21) 1px, transparent 1px),
+    linear-gradient(to right, rgba(232, 248, 236, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(232, 248, 236, 0.065) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 72px 72px, 72px 72px, 18px 18px, 18px 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-badge-spin,
+  .animate-leaf-primary,
+  .animate-leaf-secondary,
+  .animate-gentle-float {
+    animation: none !important;
+  }
+}
