@@ -15,6 +15,19 @@ function getDatabaseUrl(): string {
   return (process.env.DATABASE_URL || "").trim();
 }
 
+function getEnvAdminCredentials(): { email: string; password: string } | null {
+  const email = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD || "";
+  if (!email || !password) return null;
+  return { email, password };
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash("sha256").update(a, "utf8").digest();
+  const hashB = crypto.createHash("sha256").update(b, "utf8").digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
 function getSql() {
   const url = getDatabaseUrl();
   if (!url) {
@@ -310,13 +323,15 @@ export async function handleNeonApiRequest(
 
     // ── AUTH: Session check ──
     if (pathname === "/api/auth/session" && method === "GET") {
+      const envCreds = getEnvAdminCredentials();
       const countRows = (await sql`
         SELECT COUNT(*)::int AS count FROM admin_users
       `) as Array<{ count: number }>;
-      const setupRequired = (countRows[0]?.count ?? 0) === 0;
+      const setupRequired = envCreds ? false : (countRows[0]?.count ?? 0) === 0;
       const admin = setupRequired ? null : await getAuthenticatedAdmin(req);
       sendJson(res, 200, {
         neonConfigured: true,
+        envAuthEnabled: Boolean(envCreds),
         setupRequired,
         authenticated: Boolean(admin),
         admin: admin
@@ -326,8 +341,14 @@ export async function handleNeonApiRequest(
       return true;
     }
 
-    // ── AUTH: First-run Admin Setup (only allowed when admin_users is empty) ──
+    // ── AUTH: First-run Admin Setup (only allowed when no .env admin & admin_users is empty) ──
     if (pathname === "/api/auth/setup" && method === "POST") {
+      if (getEnvAdminCredentials()) {
+        sendJson(res, 403, {
+          error: "Admin credentials are managed via server .env (ADMIN_EMAIL / ADMIN_PASSWORD).",
+        });
+        return true;
+      }
       const countRows = (await sql`
         SELECT COUNT(*)::int AS count FROM admin_users
       `) as Array<{ count: number }>;
@@ -406,37 +427,74 @@ export async function handleNeonApiRequest(
         return true;
       }
 
-      const rows = (await sql`
-        SELECT id, email, password_hash, password_salt, auto_lock_minutes
-        FROM admin_users
-        WHERE email = ${email}
-        LIMIT 1
-      `) as Array<{
+      const envCreds = getEnvAdminCredentials();
+      let user: {
         id: number;
         email: string;
-        password_hash: string;
-        password_salt: string;
         auto_lock_minutes: number;
-      }>;
+      };
 
-      if (!rows.length) {
-        const fail = recordFailure(clientKey);
-        sendJson(res, 401, {
-          error: "Invalid email or password.",
-          attemptsRemaining: Math.max(0, MAX_FAILED_LOGINS - fail.count),
-        });
-        return true;
-      }
+      if (envCreds) {
+        const emailOk = timingSafeStringEqual(email, envCreds.email);
+        const passOk = timingSafeStringEqual(password, envCreds.password);
+        if (!emailOk || !passOk) {
+          const fail = recordFailure(clientKey);
+          sendJson(res, 401, {
+            error: "Invalid admin ID or password.",
+            attemptsRemaining: Math.max(0, MAX_FAILED_LOGINS - fail.count),
+          });
+          return true;
+        }
 
-      const user = rows[0];
-      const computed = await hashPasswordScrypt(password, user.password_salt);
-      if (!timingSafeHexEqual(computed, user.password_hash)) {
-        const fail = recordFailure(clientKey);
-        sendJson(res, 401, {
-          error: "Invalid email or password.",
-          attemptsRemaining: Math.max(0, MAX_FAILED_LOGINS - fail.count),
-        });
-        return true;
+        // Sync env admin identity into Neon so admin_sessions references a real row
+        const saltHex = crypto.randomBytes(16).toString("hex");
+        const hashHex = await hashPasswordScrypt(envCreds.password, saltHex);
+        const synced = (await sql`
+          INSERT INTO admin_users (email, password_hash, password_salt, auto_lock_minutes)
+          VALUES (${envCreds.email}, ${hashHex}, ${saltHex}, 30)
+          ON CONFLICT (email)
+          DO UPDATE SET updated_at = NOW()
+          RETURNING id, email, auto_lock_minutes
+        `) as Array<{ id: number; email: string; auto_lock_minutes: number }>;
+        user = synced[0];
+      } else {
+        const rows = (await sql`
+          SELECT id, email, password_hash, password_salt, auto_lock_minutes
+          FROM admin_users
+          WHERE email = ${email}
+          LIMIT 1
+        `) as Array<{
+          id: number;
+          email: string;
+          password_hash: string;
+          password_salt: string;
+          auto_lock_minutes: number;
+        }>;
+
+        if (!rows.length) {
+          const fail = recordFailure(clientKey);
+          sendJson(res, 401, {
+            error: "Invalid email or password.",
+            attemptsRemaining: Math.max(0, MAX_FAILED_LOGINS - fail.count),
+          });
+          return true;
+        }
+
+        const row = rows[0];
+        const computed = await hashPasswordScrypt(password, row.password_salt);
+        if (!timingSafeHexEqual(computed, row.password_hash)) {
+          const fail = recordFailure(clientKey);
+          sendJson(res, 401, {
+            error: "Invalid email or password.",
+            attemptsRemaining: Math.max(0, MAX_FAILED_LOGINS - fail.count),
+          });
+          return true;
+        }
+        user = {
+          id: row.id,
+          email: row.email,
+          auto_lock_minutes: row.auto_lock_minutes,
+        };
       }
 
       loginFailures.delete(clientKey);
@@ -478,6 +536,13 @@ export async function handleNeonApiRequest(
       const admin = await getAuthenticatedAdmin(req);
       if (!admin) {
         sendJson(res, 401, { error: "Authentication required." });
+        return true;
+      }
+      if (getEnvAdminCredentials()) {
+        sendJson(res, 400, {
+          error:
+            "Admin ID and password are managed in .env (ADMIN_EMAIL / ADMIN_PASSWORD). Update them there and restart the server.",
+        });
         return true;
       }
 

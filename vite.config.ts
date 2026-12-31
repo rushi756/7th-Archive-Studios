@@ -40,13 +40,13 @@ function neonApiDevPlugin(): Plugin {
 }
 
 export default defineConfig(({mode}) => {
-  // Load server-only env vars (DATABASE_URL, etc.) into process.env without exposing them to client bundles
+  // Load server-only env vars (DATABASE_URL, ADMIN_EMAIL, ADMIN_PASSWORD, etc.)
+  // into process.env without ever exposing them to client bundles
   const env = loadEnv(mode, __dirname, '');
-  if (env.DATABASE_URL && !process.env.DATABASE_URL) {
-    process.env.DATABASE_URL = env.DATABASE_URL;
-  }
-  if (env.ADMIN_SESSION_SECRET && !process.env.ADMIN_SESSION_SECRET) {
-    process.env.ADMIN_SESSION_SECRET = env.ADMIN_SESSION_SECRET;
+  for (const key of ['DATABASE_URL', 'ADMIN_EMAIL', 'ADMIN_PASSWORD', 'ADMIN_SESSION_SECRET']) {
+    if (env[key] && !process.env[key]) {
+      process.env[key] = env[key];
+    }
   }
 
   return {

@@ -29,10 +29,12 @@ export interface AuthenticatedAdminInfo {
   email: string;
   autoLockMinutes: number;
   mode: "neon" | "local";
+  envManaged?: boolean;
 }
 
 interface AdminLoginProps {
   neonConfigured: boolean;
+  envAuthEnabled?: boolean;
   setupRequired: boolean;
   connectionError?: string | null;
   onRetryConnection?: () => void;
@@ -42,6 +44,7 @@ interface AdminLoginProps {
 
 export function AdminLogin({
   neonConfigured,
+  envAuthEnabled = false,
   setupRequired: initialSetupRequired,
   connectionError = null,
   onRetryConnection,
@@ -148,6 +151,7 @@ export function AdminLogin({
             email: data.admin.email,
             autoLockMinutes: data.admin.autoLockMinutes,
             mode: "neon",
+            envManaged: envAuthEnabled,
           });
         }
         return;
@@ -372,7 +376,9 @@ export function AdminLogin({
                     ? neonConfigured
                       ? "No admin account exists yet. Create your master login stored securely in Neon Postgres."
                       : "Create a local admin login hashed with salted PBKDF2-SHA256."
-                    : "Sign in with your studio credentials to open the admin console."}
+                    : envAuthEnabled
+                      ? "Sign in with your ADMIN_EMAIL and ADMIN_PASSWORD configured in .env."
+                      : "Sign in with your studio credentials to open the admin console."}
               </p>
             </div>
 

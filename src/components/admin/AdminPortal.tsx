@@ -94,6 +94,7 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
   const [authChecking, setAuthChecking] = useState(true);
   const [authCheckNonce, setAuthCheckNonce] = useState(0);
   const [neonConfigured, setNeonConfigured] = useState(false);
+  const [envAuthEnabled, setEnvAuthEnabled] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [adminUser, setAdminUser] = useState<AuthenticatedAdminInfo | null>(null);
@@ -137,6 +138,7 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
         }
         const data = (await res.json()) as {
           neonConfigured?: boolean;
+          envAuthEnabled?: boolean;
           setupRequired?: boolean;
           authenticated?: boolean;
           admin?: { email: string; autoLockMinutes: number } | null;
@@ -151,12 +153,14 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
         if (!active) return;
         if (data.neonConfigured) {
           setNeonConfigured(true);
+          setEnvAuthEnabled(Boolean(data.envAuthEnabled));
           setSetupRequired(Boolean(data.setupRequired));
           if (data.authenticated && data.admin) {
             setAdminUser({
               email: data.admin.email,
               autoLockMinutes: data.admin.autoLockMinutes,
               mode: "neon",
+              envManaged: Boolean(data.envAuthEnabled),
             });
             setAutoLockInput(data.admin.autoLockMinutes);
           }
@@ -439,6 +443,7 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
     return (
       <AdminLogin
         neonConfigured={neonConfigured}
+        envAuthEnabled={envAuthEnabled}
         setupRequired={setupRequired}
         connectionError={connectionError}
         onRetryConnection={() => setAuthCheckNonce((n) => n + 1)}
@@ -1595,10 +1600,33 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
                     <span className="font-mono font-semibold text-[#0E0F14]">
                       {adminUser.email}
                     </span>{" "}
-                    ({adminUser.mode === "neon" ? "Neon Postgres" : "Local PBKDF2"}).
+                    ({adminUser.envManaged
+                      ? "Managed via .env"
+                      : adminUser.mode === "neon"
+                        ? "Neon Postgres"
+                        : "Local PBKDF2"}).
                   </p>
                 </div>
 
+                {adminUser.envManaged ? (
+                  <div className="space-y-4">
+                    <div className="rounded-xl bg-[#F0F1FA] border border-[#0E0F14]/10 p-4 text-xs text-[#0E0F14]/75 leading-relaxed">
+                      Your admin ID and password are loaded directly from server{" "}
+                      <span className="font-mono font-semibold">.env</span> variables
+                      (<span className="font-mono">ADMIN_EMAIL</span> and{" "}
+                      <span className="font-mono">ADMIN_PASSWORD</span>) and are never
+                      exposed to the browser bundle. To change them, update{" "}
+                      <span className="font-mono">.env</span> and restart the server.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleLogout()}
+                      className="px-5 py-2.5 rounded-full border border-[#0E0F14]/18 text-xs font-semibold text-[#0E0F14] hover:border-red-500 hover:text-red-600 cursor-pointer transition-colors"
+                    >
+                      Sign Out Now
+                    </button>
+                  </div>
+                ) : (
                 <form onSubmit={handleChangePassword} className="space-y-4">
                   <div>
                     <label className="block text-xs font-semibold mb-1.5">
@@ -1672,6 +1700,7 @@ export function AdminPortal({ onBackToSite }: AdminPortalProps) {
                     </button>
                   </div>
                 </form>
+                )}
               </div>
 
               {adminUser.mode === "local" && (
