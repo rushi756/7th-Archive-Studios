@@ -7,7 +7,12 @@ import { AGENCY_CONFIG } from "@/src/data/agencyConfig";
 interface AgencyShowcaseHeaderProps {
   visible: boolean;
   darkMode: boolean;
+  wordmark?: string;
+  contactEmail?: string;
+  instagramHandle?: string;
+  instagramUrl?: string;
   onNavigateBook: (type: "service" | "meeting") => void;
+  onNavigateAdmin?: () => void;
   onScrollToSection: (sectionId: string) => void;
 }
 
@@ -23,7 +28,12 @@ const MENU_ITEMS = [
 export function AgencyShowcaseHeader({
   visible,
   darkMode,
+  wordmark = "7TH ARCHIVE",
+  contactEmail = AGENCY_CONFIG.contact.email,
+  instagramHandle = AGENCY_CONFIG.contact.instagramHandle,
+  instagramUrl = AGENCY_CONFIG.contact.instagramUrl,
   onNavigateBook,
+  onNavigateAdmin,
   onScrollToSection,
 }: AgencyShowcaseHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -136,7 +146,7 @@ export function AgencyShowcaseHeader({
             }`}
             style={{ fontFamily: "var(--font-display-agency)" }}
           >
-            7TH ARCHIVE
+            {wordmark}
           </button>
 
           {/* Right Controls: Equalizer Sound Button, LET'S TALK •, MENU •• */}
@@ -295,22 +305,34 @@ export function AgencyShowcaseHeader({
             >
               Book a Meet
             </button>
+            {onNavigateAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onNavigateAdmin();
+                }}
+                className="px-5 py-2.5 rounded-full border border-[#42D4E8]/45 text-[#42D4E8] font-semibold uppercase tracking-[0.12em] hover:bg-[#42D4E8] hover:text-[#0E0F14] transition-colors cursor-pointer"
+              >
+                Admin Portal
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-6 text-white/60 font-mono">
             <a
-              href={AGENCY_CONFIG.contact.instagramUrl}
+              href={instagramUrl}
               target="_blank"
               rel="noreferrer"
               className="hover:text-[#42D4E8] transition-colors"
             >
-              {AGENCY_CONFIG.contact.instagramHandle}
+              {instagramHandle}
             </a>
             <a
-              href={`mailto:${AGENCY_CONFIG.contact.email}`}
+              href={`mailto:${contactEmail}`}
               className="hover:text-[#42D4E8] transition-colors"
             >
-              {AGENCY_CONFIG.contact.email}
+              {contactEmail}
             </a>
           </div>
         </div>

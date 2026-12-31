@@ -8,17 +8,19 @@ import { ArrowRight, Instagram, Mail } from "lucide-react";
 import { HeroSection } from "@/src/components/portfolio/HeroSection";
 import { AgencyShowcase } from "@/src/components/showcase/AgencyShowcase";
 import { AgencyShowcaseHeader } from "@/src/components/showcase/AgencyShowcaseHeader";
+import { AdminPortal } from "@/src/components/admin/AdminPortal";
 import { OurProcess } from "@/src/components/agency/OurProcess";
 import { FaqSection } from "@/src/components/agency/FaqSection";
 import { ClosingTilesSphere } from "@/src/components/ui/closing-tiles-sphere";
 import { BookingPage } from "@/src/components/booking/BookingPage";
 import { AGENCY_CONFIG } from "@/src/data/agencyConfig";
 import type { BookingFlowType } from "@/src/data/bookingConfig";
+import { useStudioContent } from "@/src/lib/studioStore";
 
 gsap.registerPlugin(ScrollTrigger);
 
 interface RouteState {
-  path: "/" | "/book";
+  path: "/" | "/book" | "/admin";
   bookType: BookingFlowType;
   serviceId?: string;
 }
@@ -32,6 +34,9 @@ function parseBrowserRoute(): RouteState {
   const rawType = params.get("type");
   const bookType: BookingFlowType = rawType === "meeting" ? "meeting" : "service";
   const serviceId = params.get("service") || undefined;
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+    return { path: "/admin", bookType, serviceId };
+  }
   if (pathname === "/book" || pathname.startsWith("/book/")) {
     return { path: "/book", bookType, serviceId };
   }
@@ -40,6 +45,7 @@ function parseBrowserRoute(): RouteState {
 
 export default function App() {
   const lenisRef = useRef<Lenis | null>(null);
+  const studioContent = useStudioContent();
   const [heroFade, setHeroFade] = useState(0);
   const [headerState, setHeaderState] = useState({ visible: false, darkMode: false });
   const [route, setRoute] = useState<RouteState>(() => parseBrowserRoute());
@@ -144,6 +150,14 @@ export default function App() {
     []
   );
 
+  const navigateToAdmin = useCallback(() => {
+    if (window.location.pathname !== "/admin") {
+      window.history.pushState({}, "", "/admin");
+    }
+    setRoute((prev) => ({ ...prev, path: "/admin" }));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
   const navigateToPortfolio = useCallback(() => {
     if (window.location.pathname !== "/" || window.location.search) {
       window.history.pushState({}, "", "/");
@@ -176,6 +190,14 @@ export default function App() {
     }
   };
 
+  if (route.path === "/admin") {
+    return (
+      <main className="min-h-screen w-full bg-[#F0F1FA] text-[#0E0F14]">
+        <AdminPortal onBackToSite={navigateToPortfolio} />
+      </main>
+    );
+  }
+
   if (route.path === "/book") {
     return (
       <main className="min-h-screen w-full bg-[#F0F1FA] text-[#0E0F14]">
@@ -189,14 +211,23 @@ export default function App() {
     );
   }
 
-  const { closing, contact, footer, name } = AGENCY_CONFIG;
+  const { closing, footer } = AGENCY_CONFIG;
+  const brandName = studioContent.brand.name || AGENCY_CONFIG.name;
+  const contactEmail = studioContent.brand.contactEmail;
+  const instagramHandle = studioContent.brand.instagramHandle;
+  const instagramUrl = studioContent.brand.instagramUrl;
 
   return (
     <main className="min-h-screen w-full bg-[#F0F1FA] text-[#0E0F14]">
       <AgencyShowcaseHeader
         visible={headerState.visible}
         darkMode={headerState.darkMode}
+        wordmark={studioContent.brand.wordmark}
+        contactEmail={contactEmail}
+        instagramHandle={instagramHandle}
+        instagramUrl={instagramUrl}
         onNavigateBook={navigateToBook}
+        onNavigateAdmin={navigateToAdmin}
         onScrollToSection={scrollToSection}
       />
 
@@ -210,6 +241,7 @@ export default function App() {
       />
 
       <AgencyShowcase
+        content={studioContent}
         onNavigateBook={navigateToBook}
         onScrollToSection={scrollToSection}
         onHeaderStateChange={setHeaderState}
@@ -220,6 +252,7 @@ export default function App() {
       <FaqSection />
 
       <ClosingTilesSphere
+        tiles={studioContent.sphereTiles}
         onBookService={() => navigateToBook("service")}
         onBookMeet={() => navigateToBook("meeting")}
         onInspectChapterStage={handleSelectChapter}
@@ -243,7 +276,7 @@ export default function App() {
 
         <div className="relative z-10 max-w-3xl mx-auto text-center space-y-6">
           <div className="text-[10.5px] font-mono uppercase tracking-[0.26em] text-[#42D4E8]">
-            {name}
+            {brandName}
           </div>
 
           <h2
@@ -280,19 +313,19 @@ export default function App() {
         </div>
       </section>
 
-      {/* Agency Footer — Approved Channels ONLY: Instagram & Email */}
+      {/* Agency Footer — Approved Channels ONLY: Instagram & Email + subtle Admin link */}
       <footer className="bg-[#000000] text-white border-t border-white/10 py-10 px-5 sm:px-10">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
           <div className="space-y-1.5">
             <div className="text-[11px] font-mono font-semibold tracking-[0.22em] uppercase text-white">
-              {name}
+              {brandName}
             </div>
             <div className="text-[11px] text-white/50">{footer.copyright}</div>
           </div>
 
           <div className="flex flex-wrap items-center gap-5 text-xs">
             <a
-              href={contact.instagramUrl}
+              href={instagramUrl}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-2 text-white/82 hover:text-[#42D4E8] transition-colors"
@@ -300,20 +333,28 @@ export default function App() {
               <Instagram className="w-4 h-4" />
               <span>{footer.links.instagram}</span>
               <span className="font-mono text-[11px] text-white/50">
-                {contact.instagramHandle}
+                {instagramHandle}
               </span>
             </a>
 
             <a
-              href={`mailto:${contact.email}`}
+              href={`mailto:${contactEmail}`}
               className="inline-flex items-center gap-2 text-white/82 hover:text-[#42D4E8] transition-colors"
             >
               <Mail className="w-4 h-4" />
               <span>{footer.links.email}</span>
               <span className="font-mono text-[11px] text-white/50">
-                {contact.email}
+                {contactEmail}
               </span>
             </a>
+
+            <button
+              type="button"
+              onClick={navigateToAdmin}
+              className="font-mono text-[11px] uppercase tracking-[0.16em] text-white/45 hover:text-[#42D4E8] transition-colors cursor-pointer"
+            >
+              Admin
+            </button>
           </div>
         </div>
       </footer>

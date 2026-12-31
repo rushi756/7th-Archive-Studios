@@ -2,19 +2,9 @@
 
 import { useEffect } from "react";
 import { ArrowRight, X } from "lucide-react";
+import { getVideoEmbedUrl, type AdminProjectItem } from "@/src/lib/studioStore";
 
-export interface ShowcaseProjectItem {
-  id: string;
-  title: string;
-  tags: string;
-  category: string;
-  image: string;
-  description: string;
-  approach: string;
-  role: string;
-  tools: string[];
-  deliverables: string[];
-}
+export type ShowcaseProjectItem = AdminProjectItem;
 
 interface ProjectDetailModalProps {
   project: ShowcaseProjectItem | null;
@@ -38,6 +28,8 @@ export function ProjectDetailModal({
 
   if (!project) return null;
 
+  const embed = getVideoEmbedUrl(project.videoUrl ?? "");
+
   return (
     <div
       role="dialog"
@@ -51,12 +43,34 @@ export function ProjectDetailModal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="relative aspect-[16/9] w-full overflow-hidden bg-[#0E0F14]">
-          <img
-            src={project.image}
-            alt={project.title}
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/20" />
+          {embed.kind === "iframe" ? (
+            <iframe
+              src={embed.src}
+              title={project.title}
+              className="w-full h-full border-0"
+              allow="autoplay; fullscreen; picture-in-picture"
+              allowFullScreen
+            />
+          ) : embed.kind === "direct" ? (
+            <video
+              src={embed.src}
+              controls
+              playsInline
+              className="w-full h-full object-contain bg-black"
+            />
+          ) : (
+            <>
+              <img
+                src={project.image}
+                alt={project.title}
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/20" />
+              <div className="absolute bottom-5 left-6 right-6 font-mono text-[11px] uppercase tracking-[0.2em] text-white/90">
+                {project.tags}
+              </div>
+            </>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -65,9 +79,6 @@ export function ProjectDetailModal({
           >
             <X className="w-4 h-4" />
           </button>
-          <div className="absolute bottom-5 left-6 right-6 font-mono text-[11px] uppercase tracking-[0.2em] text-white/90">
-            {project.tags}
-          </div>
         </div>
 
         <div className="p-6 sm:p-10 space-y-8">

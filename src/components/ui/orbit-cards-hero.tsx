@@ -6,6 +6,7 @@ import { ParticleAgent } from "@/src/components/ui/particle-agent";
 import { useParticleInteraction } from "@/src/hooks/useParticleInteraction";
 import { AGENCY_CONFIG } from "@/src/data/agencyConfig";
 import { PORTFOLIO_CONFIG, type OrbitCardItem } from "@/src/data/portfolioData";
+import { useStudioContent } from "@/src/lib/studioStore";
 
 interface OrbitCardsHeroProps {
   onExplorePortfolio: () => void;
@@ -186,6 +187,7 @@ export function OrbitCardsHero({
   }, [isMobile, reducedMotion]);
 
   const { hero } = PORTFOLIO_CONFIG;
+  const studioContent = useStudioContent();
 
   return (
     <section
@@ -209,7 +211,7 @@ export function OrbitCardsHero({
           className="text-[11px] sm:text-xs font-bold tracking-[0.22em] uppercase text-[#0E0F14] leading-snug whitespace-nowrap shrink-0"
           style={{ fontFamily: "var(--font-display-agency)" }}
         >
-          {AGENCY_CONFIG.nameUpper}
+          {studioContent.brand.wordmark || AGENCY_CONFIG.nameUpper}
         </div>
 
         <nav
@@ -311,14 +313,14 @@ export function OrbitCardsHero({
           className="text-[#0E0F14] tracking-[-0.04em] leading-[0.94] text-[clamp(2.55rem,5.4vw,4.85rem)] font-bold"
           style={{ fontFamily: "var(--font-display-agency)", textWrap: "balance" }}
         >
-          <span className="block">{hero.headlineLine1}</span>
+          <span className="block">{studioContent.hero.headlineLine1}</span>
           <span className="block font-medium text-[#2A44F5] mt-0.5">
-            {hero.headlineLine2}
+            {studioContent.hero.headlineLine2}
           </span>
         </h1>
 
         <p className="mt-2.5 md:mt-3 max-w-2xl mx-auto text-sm sm:text-[15px] text-[#0E0F14]/68 leading-relaxed">
-          {hero.supportingText}
+          {studioContent.hero.supportingText}
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-center gap-3">

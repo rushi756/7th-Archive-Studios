@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight, Play } from "lucide-react";
-import { PORTFOLIO_CONFIG } from "@/src/data/portfolioData";
+import type { StudioContent } from "@/src/lib/studioStore";
 import { ShowreelModal } from "@/src/components/showcase/ShowreelModal";
 import {
   ProjectDetailModal,
@@ -14,113 +14,14 @@ import {
 gsap.registerPlugin(ScrollTrigger);
 
 interface AgencyShowcaseProps {
+  content: StudioContent;
   onNavigateBook: (type: "service" | "meeting", serviceId?: string) => void;
   onScrollToSection: (sectionId: string) => void;
   onHeaderStateChange?: (state: { visible: boolean; darkMode: boolean }) => void;
 }
 
-const SHOWCASE_PROJECTS: ShowcaseProjectItem[] = [
-  {
-    id: "atelier-web",
-    title: "Atelier Web System",
-    tags: "CONCEPT • WEB • DESIGN • 3D",
-    category: "Web Design",
-    image: "/assets/images/showcase_web_design_1797585032480.jpg",
-    description: PORTFOLIO_CONFIG.chapters[4].showcase.description,
-    approach: PORTFOLIO_CONFIG.chapters[4].showcase.approach,
-    role: PORTFOLIO_CONFIG.chapters[4].showcase.role,
-    tools: PORTFOLIO_CONFIG.chapters[4].showcase.tools,
-    deliverables:
-      PORTFOLIO_CONFIG.chapters[4].showcase.deliverables ?? [
-        "Responsive Web Layout",
-        "Interactive System",
-      ],
-  },
-  {
-    id: "orbital-motion",
-    title: "Orbital Kinetic Study",
-    tags: "MOTION • 3D • SHADERS • VFX",
-    category: "Motion Graphics",
-    image: "/assets/images/showcase_motion_graphics_1797585031984.jpg",
-    description: PORTFOLIO_CONFIG.chapters[2].showcase.description,
-    approach: PORTFOLIO_CONFIG.chapters[2].showcase.approach,
-    role: PORTFOLIO_CONFIG.chapters[2].showcase.role,
-    tools: PORTFOLIO_CONFIG.chapters[2].showcase.tools,
-    deliverables:
-      PORTFOLIO_CONFIG.chapters[2].showcase.deliverables ?? [
-        "3D Motion Loop",
-        "Lighting Pass",
-      ],
-  },
-  {
-    id: "golden-hour",
-    title: "Golden Hour Horizon",
-    tags: "VIDEO • COLOR • SOUND • EDIT",
-    category: "Video Editing",
-    image: "/assets/images/showcase_video_editing_1797585028715.jpg",
-    description: PORTFOLIO_CONFIG.chapters[0].showcase.description,
-    approach: PORTFOLIO_CONFIG.chapters[0].showcase.approach,
-    role: PORTFOLIO_CONFIG.chapters[0].showcase.role,
-    tools: PORTFOLIO_CONFIG.chapters[0].showcase.tools,
-    deliverables:
-      PORTFOLIO_CONFIG.chapters[0].showcase.deliverables ?? [
-        "16:9 Master Cut",
-        "Color Grade",
-      ],
-  },
-  {
-    id: "nocturne-reel",
-    title: "Nocturne Motion",
-    tags: "REELS • PACING • SFX • SOCIAL",
-    category: "Reel Editing",
-    image: "/assets/images/showcase_reel_editing_1797585032648.jpg",
-    description: PORTFOLIO_CONFIG.chapters[1].showcase.description,
-    approach: PORTFOLIO_CONFIG.chapters[1].showcase.approach,
-    role: PORTFOLIO_CONFIG.chapters[1].showcase.role,
-    tools: PORTFOLIO_CONFIG.chapters[1].showcase.tools,
-    deliverables:
-      PORTFOLIO_CONFIG.chapters[1].showcase.deliverables ?? [
-        "Vertical Reel Edit",
-        "Foley Mix",
-      ],
-  },
-  {
-    id: "raum-form",
-    title: "Raum & Form Monograph",
-    tags: "BRAND • TYPE • PRINT • KINETIC",
-    category: "Typography",
-    image: "/assets/images/showcase_typography_poster_1797585032008.jpg",
-    description: PORTFOLIO_CONFIG.chapters[3].showcase.description,
-    approach: PORTFOLIO_CONFIG.chapters[3].showcase.approach,
-    role: PORTFOLIO_CONFIG.chapters[3].showcase.role,
-    tools: PORTFOLIO_CONFIG.chapters[3].showcase.tools,
-    deliverables:
-      PORTFOLIO_CONFIG.chapters[3].showcase.deliverables ?? [
-        "Poster System",
-        "Type Hierarchy",
-      ],
-  },
-  {
-    id: "social-direction",
-    title: "Multi-Page Social Direction",
-    tags: "CONTENT • STRATEGY • GRID • REELS",
-    category: "Content Creation",
-    image: "/assets/images/anshul_profile_editorial_1797585030585.jpg",
-    description:
-      "An editorial social content framework coordinating visual tone, reel rhythm, and carousel grid consistency across multiple creative Instagram channels.",
-    approach:
-      "Defined modular color moods, cover typography anchors, and repeatable weekly content formats per page so feeds hold distinct visual authority.",
-    role: "Content Direction & Social Systems",
-    tools: ["Figma", "Premiere Pro", "After Effects"],
-    deliverables: [
-      "Visual Direction Grid",
-      "Reel Format Templates",
-      "Content Calendar",
-    ],
-  },
-];
-
 export function AgencyShowcase({
+  content,
   onNavigateBook,
   onScrollToSection,
   onHeaderStateChange,
@@ -165,9 +66,9 @@ export function AgencyShowcase({
   );
 
   const filteredProjects = useMemo(() => {
-    if (activeFilter === "All") return SHOWCASE_PROJECTS;
-    return SHOWCASE_PROJECTS.filter((p) => p.category === activeFilter);
-  }, [activeFilter]);
+    if (activeFilter === "All") return content.projects;
+    return content.projects.filter((p) => p.category === activeFilter);
+  }, [activeFilter, content.projects]);
 
   useEffect(() => {
     const prefersReduced =
@@ -320,18 +221,16 @@ export function AgencyShowcase({
                 textWrap: "balance",
               }}
             >
-              Bold Ideas,
+              {content.intro.headlineLine1}
               <br />
-              Brought to Life
+              {content.intro.headlineLine2}
             </h2>
           </div>
 
           {/* Right-Aligned Supporting Copy + Pill Button */}
           <div className="self-end w-full max-w-md lg:max-w-lg text-left sm:text-right space-y-6 bg-[#F0F1FA]/72 backdrop-blur-[2px] p-5 sm:p-6 rounded-2xl">
             <p className="text-base sm:text-lg lg:text-[19px] font-medium text-[#0E0F14]/88 leading-[1.48] tracking-[-0.01em]">
-              We combine editorial direction, motion craft, interactive web design,
-              and kinetic storytelling to build digital work that feels unforgettable
-              from the very first scroll.
+              {content.intro.description}
             </p>
 
             <div className="flex sm:justify-end">
@@ -345,7 +244,7 @@ export function AgencyShowcase({
                   aria-hidden="true"
                   className="w-2 h-2 rounded-full bg-white group-hover:scale-125 transition-transform"
                 />
-                <span>Our Approach</span>
+                <span>{content.intro.ctaLabel}</span>
               </button>
             </div>
           </div>
@@ -377,8 +276,8 @@ export function AgencyShowcase({
           }}
         >
           <img
-            src="/assets/images/agency_showreel_hero.jpg"
-            alt="7TH ARCHIVE 2026 Showreel"
+            src={content.showreel.coverImage}
+            alt="Studio Showreel Cover"
             className="w-full h-full object-cover transition-transform duration-1000 ease-out group-hover:scale-[1.04]"
           />
 
@@ -411,8 +310,8 @@ export function AgencyShowcase({
 
           {/* Corner Meta Caption */}
           <div className="hidden sm:flex absolute bottom-6 left-7 right-7 items-center justify-between text-[11px] font-mono uppercase tracking-[0.2em] text-white/85">
-            <span>7TH ARCHIVE — 2026</span>
-            <span>00:48 · Motion / Web / Film</span>
+            <span>{content.showreel.metaLeft}</span>
+            <span>{content.showreel.metaRight}</span>
           </div>
         </div>
       </section>
@@ -430,7 +329,7 @@ export function AgencyShowcase({
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="space-y-3">
               <div className="font-mono text-[11px] uppercase tracking-[0.22em] text-[#2A44F5]">
-                Selected Work · 01—06
+                Selected Work · 01—{String(content.projects.length).padStart(2, "0")}
               </div>
               <h2
                 id="heading-agency-projects"
@@ -517,7 +416,12 @@ export function AgencyShowcase({
       </section>
 
       {/* Modals */}
-      <ShowreelModal open={showreelOpen} onClose={() => setShowreelOpen(false)} />
+      <ShowreelModal
+        open={showreelOpen}
+        onClose={() => setShowreelOpen(false)}
+        frames={content.showreel.frames}
+        videoUrl={content.showreel.videoUrl}
+      />
       <ProjectDetailModal
         project={activeProject}
         onClose={() => setActiveProject(null)}

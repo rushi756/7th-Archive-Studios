@@ -21,6 +21,7 @@ import {
   type ServiceBookingValues,
 } from "@/src/lib/agencyHelpers";
 import { buildMailtoHref } from "@/src/lib/bookingValidation";
+import { addEnquiry } from "@/src/lib/studioStore";
 import { BookingConfirmationButton } from "@/src/components/ui/booking-confirmation-button";
 
 interface UploadedReferenceItem {
@@ -584,6 +585,20 @@ export function ServiceBookingView({
             copyOverride={submitArea.buttonCopy}
             onBeforeStart={() => true}
             onComplete={() => {
+              const serviceLabels = values.selectedServiceIds
+                .map(
+                  (id) => BOOKABLE_SERVICES.find((s) => s.id === id)?.label ?? id
+                );
+              addEnquiry({
+                type: "service",
+                fullName: values.fullName.trim(),
+                email: values.email.trim(),
+                phone: values.phone.trim(),
+                selectedServices: serviceLabels,
+                projectBrief: values.projectBrief.trim(),
+                customRequestNote: values.customRequestNote.trim(),
+                referenceFileNames: [...values.referenceFileNames],
+              });
               setSubmitted(true);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}

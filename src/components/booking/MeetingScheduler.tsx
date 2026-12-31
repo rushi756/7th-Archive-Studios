@@ -9,6 +9,7 @@ import {
   type BookingFormatHints,
   type CallBookingValues,
 } from "@/src/lib/bookingValidation";
+import { addEnquiry } from "@/src/lib/studioStore";
 import { BookingConfirmationButton } from "@/src/components/ui/booking-confirmation-button";
 
 interface MeetingSchedulerProps {
@@ -290,7 +291,22 @@ export function MeetingScheduler({
           mode="meeting"
           copyOverride={submitArea.buttonCopy}
           onBeforeStart={() => true}
-          onComplete={onSubmitted}
+          onComplete={() => {
+            addEnquiry({
+              type: "meeting",
+              fullName: values.fullName.trim(),
+              email: values.email.trim(),
+              phone: values.phone.trim(),
+              communicationMethod: values.communicationMethod,
+              enquiryCategory: values.enquiryCategory,
+              purpose: values.purpose.trim(),
+              preferredDate: values.preferredDate,
+              preferredTimeSlot: values.preferredTimeSlot,
+              durationMinutes: values.durationMinutes,
+              timezone: values.timezone,
+            });
+            onSubmitted();
+          }}
         />
       </div>
     </section>
